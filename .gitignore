@@ -1,4 +1,6 @@
 notebooks/*
 notebooks2/*
 src/__pycache__/*
+src/v4/__pycache__/*
+src/v5/__pycache__/*
 things_to_try_out.md

@@ -26,7 +26,8 @@ import matplotlib.pyplot as plt
 import pickle
 import yaml
 
-from utils import exp_sq_kernel, compute_pts_in_polys
+from utils import exp_sq_kernel
+plt.style.use("bmh")
 
 
 # ==============================================================================
@@ -269,130 +270,135 @@ def plot_spf_priors(gdf,dec_params,split_key,global_scale, model_params, train_p
     fig.savefig(
         os.path.join(save_path, "gp_vs_vae_recon_spf.png")
     )
+    return gdf
 
 # ==============================================================================
 # Main
 # ==============================================================================
-data_root = "data/processed/v4_clin_labs"
-gdf_county = gpd.read_file(os.path.join(data_root, "census9_state46_county3077","county3077","county3077.shp"))
-with open("src/v5_py/config.yml") as f:
-    params = yaml.safe_load(f)
+if __name__ == "__main__":
+    data_root = "data/processed/v4_clin_labs"
+    gdf_county = gpd.read_file(os.path.join(data_root, "census9_state46_county3077","county3077","county3077.shp"))
+    with open("src/v5_py/config.yml") as f:
+        params = yaml.safe_load(f)
 
-model_params = params["model"]
-train_params = params["training"]
+    model_params = params["model"]
+    train_params = params["training"]
 
-coords = gdf_county.filter(items = ["centroid_x","centroid_y"]) #(3077,2)
-x = jnp.array(coords)
-n_pts, _ = x.shape
-n_samples = train_params["n_samples"]
-
-
-svi_key, train_key, eval_key, samples_key, split_key = random.split(random.PRNGKey(0), 5)
-
-gp_predictive = Predictive(gp, num_samples = n_samples)
-gp_samples = gp_predictive(samples_key, x = x)["f"] #(*, n_pts)
-global_scale = gp_samples.std()
-
-#? ------------------------------------------------------------------------------
-#? Testing code ...
-#? ------------------------------------------------------------------------------
-
-# # Plot this in a map instead to check 
-# global_scale = gp_samples.std()
-# gp_samples_norm = gp_samples / global_scale
-# gp_mean = gp_samples.mean(axis = 0)
-# gp_mean_norm = gp_samples_norm.mean(axis = 0)
-# gdf_county["gp_mean"] = gp_mean
-# gdf_county["gp_mean_norm"] = gp_mean_norm
-# fig,ax = plt.subplots(1,1, figsize = (20,6))
-# gdf_county.plot(
-#     column = "gp_mean_norm",
-#     cmap = "coolwarm",
-#     legend = True,
-#     ax = ax,
-#     edgecolor="black"
-# )
-
-# # Test encoder
-# encoder = Encoder(params = model_params)
-# enc_params = encoder.init(random.PRNGKey(0), gp_samples[0,:])
-# z_loc,z_scale = encoder.apply(enc_params, gp_samples)
-
-# # Test decoder
-# # Note we cant use MvN since we need a covaraince of shape (n_pts, n_pts) but our z_scale is (*, n_pts)
-# z = dist.Normal(z_loc, z_scale).to_event(1).sample(random.PRNGKey(0))
-# decoder = Decoder(params = model_params)
-# dec_params = decoder.init(random.PRNGKey(0), z[0, :])
-# gp_out = decoder.apply(dec_params, z)
-
-# # Test Guide 
-# guide_predictive = Predictive(guide, num_samples=(1))
-# guide_out = guide_predictive(
-#     random.PRNGKey(0), 
-#     batch = gp_samples, 
-#     params = model_params
-# )["z"].squeeze(0)# squeeze to (1,100,384) -> (100,384)
-
-# model_predictive = Predictive(model, num_samples=(1)) 
-# model_out = model_predictive(
-#     random.PRNGKey(0),
-#     batch = gp_samples,
-#     params = model_params
-# )["obs"].squeeze(0) # squeeze to (1,100,3077) -> (100,3077)
-
-#? ----------------------------------------------------------------------------- 
-# ------------------------------------------------------------------------------
-# VAE training loop
-# ------------------------------------------------------------------------------
-
-print(jax.default_backend())
+    coords = gdf_county.filter(items = ["centroid_x","centroid_y"]) #(3077,2)
+    x = jnp.array(coords)
+    n_pts, _ = x.shape
+    n_samples = train_params["n_samples"]
 
 
-print(global_scale)
-# optimizer
-optimizer = numpyro.optim.Adam(step_size = train_params["lr"])
-# Instantiate Stochastic Variational Inference 
-svi = SVI(
-    model, guide, optimizer, RenyiELBO(), params = model_params
-)
-svi_state = svi.init(svi_key, gp_samples)
-losses = {"train" : [], "valid" : []}
-for e in range(20):
-    train_loss, svi_state = epoch_train_gen_gp_on_fly(
-        svi_state = svi_state, 
-        rng_key = train_key,
-        num_batches = 100,
-        x = x,
-        global_scale = global_scale
+    svi_key, train_key, eval_key, samples_key, split_key = random.split(random.PRNGKey(0), 5)
+
+    gp_predictive = Predictive(gp, num_samples = n_samples)
+    gp_samples = gp_predictive(samples_key, x = x)["f"] #(*, n_pts)
+    global_scale = gp_samples.std()
+
+    #? ------------------------------------------------------------------------------
+    #? Testing code ...
+    #? ------------------------------------------------------------------------------
+
+    # # Plot this in a map instead to check 
+    # global_scale = gp_samples.std()
+    # gp_samples_norm = gp_samples / global_scale
+    # gp_mean = gp_samples.mean(axis = 0)
+    # gp_mean_norm = gp_samples_norm.mean(axis = 0)
+    # gdf_county["gp_mean"] = gp_mean
+    # gdf_county["gp_mean_norm"] = gp_mean_norm
+    # fig,ax = plt.subplots(1,1, figsize = (20,6))
+    # gdf_county.plot(
+    #     column = "gp_mean_norm",
+    #     cmap = "coolwarm",
+    #     legend = True,
+    #     ax = ax,
+    #     edgecolor="black"
+    # )
+
+    # # Test encoder
+    # encoder = Encoder(params = model_params)
+    # enc_params = encoder.init(random.PRNGKey(0), gp_samples[0,:])
+    # z_loc,z_scale = encoder.apply(enc_params, gp_samples)
+
+    # # Test decoder
+    # # Note we cant use MvN since we need a covaraince of shape (n_pts, n_pts) but our z_scale is (*, n_pts)
+    # z = dist.Normal(z_loc, z_scale).to_event(1).sample(random.PRNGKey(0))
+    # decoder = Decoder(params = model_params)
+    # dec_params = decoder.init(random.PRNGKey(0), z[0, :])
+    # gp_out = decoder.apply(dec_params, z)
+
+    # # Test Guide 
+    # guide_predictive = Predictive(guide, num_samples=(1))
+    # guide_out = guide_predictive(
+    #     random.PRNGKey(0), 
+    #     batch = gp_samples, 
+    #     params = model_params
+    # )["z"].squeeze(0)# squeeze to (1,100,384) -> (100,384)
+
+    # model_predictive = Predictive(model, num_samples=(1)) 
+    # model_out = model_predictive(
+    #     random.PRNGKey(0),
+    #     batch = gp_samples,
+    #     params = model_params
+    # )["obs"].squeeze(0) # squeeze to (1,100,3077) -> (100,3077)
+
+    #? ----------------------------------------------------------------------------- 
+    # ------------------------------------------------------------------------------
+    # VAE training loop
+    # ------------------------------------------------------------------------------
+
+    print(jax.default_backend())
+
+
+    print(global_scale)
+    # optimizer
+    optimizer = numpyro.optim.Adam(step_size = train_params["lr"])
+    # Instantiate Stochastic Variational Inference 
+    svi = SVI(
+        model, guide, optimizer, RenyiELBO(), params = model_params
     )
-    losses["train"].append(train_loss)
-    print(f"epoch : {e}, loss : {train_loss}")
+    svi_state = svi.init(svi_key, gp_samples)
+    losses = {"train" : [], "valid" : []}
+    for e in range(20):
+        train_loss, svi_state = epoch_train_gen_gp_on_fly(
+            svi_state = svi_state, 
+            rng_key = train_key,
+            num_batches = 100,
+            x = x,
+            global_scale = global_scale
+        )
+        losses["train"].append(train_loss)
+        print(f"epoch : {e}, loss : {train_loss}")
 
-# Create Save folder
-save_fold = f"gp_vae_2lyr_h{model_params["h1_dims"]}_h{model_params["h2_dims"]}_z{model_params["z_dims"]}_ep{train_params["epochs"]}_bta{model_params["beta"]}"
-save_path = os.path.join("model_outputs/v5",save_fold)
-if not os.path.exists(save_path):
-    os.mkdir(save_path)
+    # Create Save folder
+    save_fold = f"gp_vae_2lyr_h{model_params["h1_dims"]}_h{model_params["h2_dims"]}_z{model_params["z_dims"]}_ep{train_params["epochs"]}_bta{model_params["beta"]}"
+    save_path = os.path.join("model_outputs/v5",save_fold)
+    if not os.path.exists(save_path):
+        os.mkdir(save_path)
 
-# Save losses
-pd.DataFrame({
-    "epochs" : jnp.arange(train_params["epochs"]),
-    "train_loss" : losses["train"]
-}).to_csv(os.path.join(save_path, "loss.csv"), index = False)
+    # Save losses
+    pd.DataFrame({
+        "epochs" : jnp.arange(train_params["epochs"]),
+        "train_loss" : losses["train"]
+    }).to_csv(os.path.join(save_path, "loss.csv"), index = False)
 
-# Save decoder weights
-dec_params = svi.get_params(svi_state)["decoder$params"]
-with open(os.path.join(save_path, "dec_wts"),"wb") as f: 
-    pickle.dump(dec_params, f)
+    # Save decoder weights
+    dec_params = svi.get_params(svi_state)["decoder$params"]
+    with open(os.path.join(save_path, "dec_wts"),"wb") as f: 
+        pickle.dump(dec_params, f)
 
-# ------------------------------------------------------------------------------
-# Inference
-# ------------------------------------------------------------------------------
+    # ------------------------------------------------------------------------------
+    # Inference
+    # ------------------------------------------------------------------------------
 
-with open(os.path.join(save_path, "dec_wts"),"rb") as f:
-    dec_params = pickle.load(f)
+    # save_fold and load_fold are the same
+    load_fold = f"gp_vae_2lyr_h{model_params["h1_dims"]}_h{model_params["h2_dims"]}_z{model_params["z_dims"]}_ep{train_params["epochs"]}_bta{model_params["beta"]}"
+    load_path = os.path.join("model_outputs/v5",load_fold)
+    with open(os.path.join(load_path, "dec_wts"),"rb") as f:
+        dec_params = pickle.load(f)
 
-plot_spf_priors(gdf_county,dec_params, split_key,global_scale, model_params,train_params, save_path)
+    gdf = plot_spf_priors(gdf_county,dec_params, split_key,global_scale, model_params,train_params, load_path)
 
 
-
+#gdf.to_file("tmp/gdf_county_gp_vae.shp")

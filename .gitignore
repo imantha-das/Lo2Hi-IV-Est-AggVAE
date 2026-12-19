@@ -1,5 +1,6 @@
 notebooks/*
 notebooks2/*
+tmp/*
 src/__pycache__/*
 src/v4/__pycache__/*
 src/v5/__pycache__/*
